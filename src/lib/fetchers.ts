@@ -12,6 +12,7 @@
 
 import * as cheerio from "cheerio";
 import type { FetchPageResult } from "./checker";
+import { validateWatchUrl } from "./ssrf";
 
 export interface PageFetchInput {
   url: string;
@@ -27,15 +28,36 @@ export const fetchFetcher: PageFetcher = async ({ url, cookieHeader, maxBytes = 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25_000);
   try {
-    const res = await fetch(url, {
-      redirect: "follow",
-      signal: controller.signal,
-      headers: {
-        "user-agent": "Mozilla/5.0 (compatible; ScreenTraveler/0.1; +https://screentraveler.vercel.app)",
-        accept: "text/html,application/xhtml+xml",
-        ...(cookieHeader ? { cookie: cookieHeader } : {}),
-      },
-    });
+    // Re-validate every redirect hop: each hop resolves DNS fresh, so a host
+    // that passed validation at create time can still bounce to a private or
+    // loopback address later.
+    let hopUrl = url;
+    let res: Response | null = null;
+    for (let hop = 0; hop < 6; hop++) {
+      const verdict = await validateWatchUrl(hopUrl);
+      if (!verdict.ok) {
+        return { ok: false, status: 400, errorCode: "blocked_url", errorMessage: verdict.error };
+      }
+      res = await fetch(hopUrl, {
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "user-agent": "Mozilla/5.0 (compatible; ScreenTraveler/0.1; +https://screentraveler.vercel.app)",
+          accept: "text/html,application/xhtml+xml",
+          ...(cookieHeader ? { cookie: cookieHeader } : {}),
+        },
+      });
+      if (res.status >= 301 && res.status <= 308) {
+        const location = res.headers.get("location");
+        if (!location) break;
+        hopUrl = new URL(location, hopUrl).toString();
+        continue;
+      }
+      break;
+    }
+    if (!res) {
+      return { ok: false, status: 502, errorCode: "network_error", errorMessage: "no response after redirects" };
+    }
     const buf = await res.arrayBuffer();
     if (buf.byteLength > maxBytes) {
       return { ok: false, status: res.status, errorCode: "too_large", errorMessage: "response body exceeds limit" };
