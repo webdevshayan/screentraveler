@@ -1,0 +1,23 @@
+# Vercel Hobby only allows daily crons; this scheduled workflow restores the
+# real cadence by calling the same CRON_SECRET-guarded endpoint on runners.
+name: Scheduled checks
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency: { group: scheduled-checks, cancel-in-progress: false }
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger due-watch processing
+        run: |
+          curl -sS --max-time 240 -X POST "$URL/api/cron/check" \
+            -H "authorization: Bearer $CRON_SECRET" \
+            -H 'content-type: application/json' | head -c 2000
+        env:
+          URL: ${{ vars.PROD_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
