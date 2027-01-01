@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - name: Unit tests
+        run: npm test
+        env:
+          ENCRYPTION_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+      - name: Integration tests (real Turso)
+        run: npm test
+        env:
+          ENCRYPTION_KEY: ${{ secrets.ENCRYPTION_KEY }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source (git-less; Vercel rejects unmapped commit authors)
+        run: |
+          rm -rf /tmp/deploy-src
+          mkdir -p /tmp/deploy-src
+          tar --exclude=./.git --exclude=./node_modules --exclude=./.next -cf - . | tar -xf - -C /tmp/deploy-src
+          mkdir -p /tmp/deploy-src/.vercel
+          printf '{"orgId":"%s","projectId":"%s"}\n' "$TEAM_ID" "$PROJECT_ID" > /tmp/deploy-src/.vercel/project.json
+        env:
+          TEAM_ID: ${{ secrets.TEAM_ID }}
+          PROJECT_ID: ${{ secrets.PROJECT_ID }}
+      - name: Deploy to Vercel (production)
+        working-directory: /tmp/deploy-src
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+        run: npx --yes vercel@latest --prod --yes --token "$VERCEL_TOKEN"
