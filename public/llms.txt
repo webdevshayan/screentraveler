@@ -1,0 +1,18 @@
+# ScreenTraveler
+
+A real-browser agent for consumers: price watches, form autofill, daily
+check-ins. Point it at a URL plus a CSS selector with a condition
+(`price-below:50`, `contains:...`, `changed`, and others); scheduled checks
+run every few minutes, text diffs fire notifications (in-app, Telegram or
+email when configured), and captcha interstitials are reported, never
+bypassed. Session cookie profiles are encrypted at rest and survive cold
+starts. Per-user caps: 12 checks/hour, 10 watches, cadence of at least 60
+minutes. Cron endpoints are secret-guarded.
+
+Live site: https://screentraveler.vercel.app
+
+## Key links
+
+- Landing page: https://screentraveler.vercel.app/
+- Sign up: https://screentraveler.vercel.app/signup
+- Source: https://github.com/webdevshayan/screentraveler
